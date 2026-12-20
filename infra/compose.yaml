@@ -1,0 +1,140 @@
+name: surge
+
+# Every container has a hard memory limit so the stack fits an 8 GB machine.
+# Ports are published on 127.0.0.1 unless BIND_ADDRESS is set in .env.
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "3" }
+
+services:
+  postgres:
+    <<: *defaults
+    image: pgvector/pgvector:1.0.0-pg18
+    mem_limit: 1000m
+    shm_size: 256m
+    command: >-
+      postgres -c shared_buffers=256MB -c effective_cache_size=600MB
+      -c work_mem=8MB -c maintenance_work_mem=64MB -c max_connections=60
+      -c log_min_duration_statement=500
+    environment:
+      POSTGRES_DB: surge
+      POSTGRES_USER: surge
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
+    volumes:
+      - ${POSTGRES_DATA:-postgres-data}:/var/lib/postgresql
+    ports: ["127.0.0.1:55432:5432"]
+    healthcheck:
+      test: pg_isready -U surge -d surge
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+  pgbouncer:
+    <<: *defaults
+    image: edoburu/pgbouncer:v1.26.2-p0
+    mem_limit: 64m
+    environment:
+      DB_HOST: postgres
+      DB_NAME: surge
+      DB_USER: surge
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?run make env}
+      AUTH_TYPE: scram-sha-256
+      POOL_MODE: transaction
+      DEFAULT_POOL_SIZE: "25"
+      MAX_CLIENT_CONN: "1000"
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: pg_isready -h 127.0.0.1 -p 5432
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  kafka:
+    <<: *defaults
+    image: apache/kafka:4.4.0
+    mem_limit: 1000m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms512m -Xmx512m
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      # One broker, so internal topics can only have one copy.
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      # Topics are created on purpose, so a typo can't create a new one.
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: "72"
+    volumes:
+      - ${KAFKA_DATA:-kafka-data}:/var/lib/kafka/data
+    healthcheck:
+      test: nc -z 127.0.0.1 9092
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  rabbitmq:
+    <<: *defaults
+    image: rabbitmq:4.4.2-management-alpine
+    hostname: rabbitmq
+    mem_limit: 350m
+    environment:
+      RABBITMQ_DEFAULT_USER: surge
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?run make env}
+    volumes:
+      - ./rabbitmq/surge.conf:/etc/rabbitmq/conf.d/90-surge.conf:ro
+      - rabbitmq-data:/var/lib/rabbitmq
+    ports: ["127.0.0.1:15672:15672"]
+    healthcheck:
+      test: rabbitmq-diagnostics -q check_port_connectivity
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
+  redis:
+    <<: *defaults
+    image: redis:8.12.2-alpine
+    mem_limit: 250m
+    command: redis-server --maxmemory 160mb --maxmemory-policy allkeys-lru --save "" --appendonly no
+    healthcheck:
+      test: redis-cli ping | grep -q PONG
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  store-api:
+    <<: *defaults
+    build: ../services/store-api
+    image: surge/store-api:dev
+    mem_limit: 250m
+    environment:
+      DATABASE_URL: postgresql+psycopg://surge:${POSTGRES_PASSWORD:?run make env}@pgbouncer:5432/surge
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:8080:8080"]
+    depends_on:
+      pgbouncer: { condition: service_healthy }
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request as r; r.urlopen("http://127.0.0.1:8080/health", timeout=2)
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  postgres-data:
+  kafka-data:
+  rabbitmq-data:

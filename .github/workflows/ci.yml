@@ -28,6 +28,13 @@ jobs:
       - run: uv run pytest
       - run: docker build .
 
+  config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Compose file is valid
+        run: make env && docker compose --env-file .env -f infra/compose.yaml config --quiet
+
   secrets:
     runs-on: ubuntu-latest
     steps:
