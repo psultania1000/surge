@@ -45,6 +45,14 @@ services:
       POOL_MODE: transaction
       DEFAULT_POOL_SIZE: "25"
       MAX_CLIENT_CONN: "1000"
+      # Fail quickly when the database is down or the pool is full. The default
+      # is 120 seconds, which would tie up every API connection in an outage.
+      QUERY_WAIT_TIMEOUT: "3"
+      SERVER_CONNECT_TIMEOUT: "2"
+      SERVER_LOGIN_RETRY: "1"
+      # A stopped container's name can't be looked up. By default that failure is
+      # remembered for 15 seconds, which delays recovery.
+      DNS_NXDOMAIN_TTL: "1"
     depends_on:
       postgres: { condition: service_healthy }
     healthcheck:
@@ -214,6 +222,17 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock:ro
       - alloy-data:/var/lib/alloy/data
     depends_on: [loki]
+
+  # Started only by `make smoke`.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: [load]
+    environment:
+      BASE_URL: ${BASE_URL:-http://store-api:8080}
+      K6_NO_USAGE_REPORT: "true"
+    volumes: ["../loadtest:/loadtest:ro"]
+    entrypoint: ["k6", "run"]
+    command: ["/loadtest/smoke.js"]
 
 volumes:
   postgres-data:

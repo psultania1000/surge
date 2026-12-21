@@ -12,6 +12,7 @@ You need Docker with about 5 GB of memory available, and `make`.
 
 ```bash
 make up      # creates .env with random passwords, then starts everything
+make smoke   # 30-second load check with k6
 make memory  # memory used by each container
 make down    # stop, keeping the data
 ```
@@ -53,7 +54,24 @@ Alloy needs the Docker socket to read logs, which effectively gives it full cont
 
 - Each container has a memory limit, because the target is a machine with 8 GB.
 - Everything runs as a single copy, so this setup can't show failover to another machine.
+- Traffic between containers isn't encrypted. Keep it on a trusted network.
 
-## Next
+## Reports
 
-Load tests and the first failure report.
+Each report covers one problem: what broke, why, the fix, and the numbers before and after.
+
+- [001: A database outage made requests hang](docs/reports/001-database-outage-hangs-requests.md)
+
+## Plan
+
+| Phase | Adds |
+| :-- | :-- |
+| **0. Foundation** | Infrastructure, monitoring, CI, first report. **Done** |
+| 1. Store | Catalog, checkout, orders through Kafka, fake payments, web UI |
+| 2. Monitoring | Full dashboards, alerts and log search |
+| 3. Stress test | 100,000 fake users in 30 minutes, with a report for each problem found |
+| 4. Support agent | Tickets, RabbitMQ jobs, tools, approved refunds |
+| 5. Incident agent | Alert investigation and approved fixes |
+| 6. Launch | Public demo |
+
+More: [architecture and design decisions](docs/architecture.md), [setting up the spare machine](docs/spare-machine-setup.md)

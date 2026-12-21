@@ -1,6 +1,6 @@
 COMPOSE := docker compose --env-file .env -f infra/compose.yaml
 
-.PHONY: env up down logs ps test lint memory
+.PHONY: env up down logs ps smoke test lint memory
 
 env: ## Create .env with random passwords
 	@./scripts/make-env.sh
@@ -16,6 +16,9 @@ logs:
 
 ps:
 	$(COMPOSE) ps
+
+smoke: env ## Short k6 check against the store API
+	$(COMPOSE) --profile load run --rm --no-deps k6
 
 test:
 	cd services/store-api && uv run pytest
