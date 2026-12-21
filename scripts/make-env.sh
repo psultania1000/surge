@@ -8,5 +8,6 @@ umask 077
 cat > .env <<EOF
 POSTGRES_PASSWORD=$(secret)
 RABBITMQ_PASSWORD=$(secret)
+GRAFANA_PASSWORD=$(secret)
 EOF
 echo "Created .env"

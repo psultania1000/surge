@@ -134,7 +134,93 @@ services:
       timeout: 5s
       retries: 5
 
+  prometheus:
+    <<: *defaults
+    image: prom/prometheus:v3.17.0
+    mem_limit: 350m
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=2GB
+    volumes:
+      - ./prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports: ["127.0.0.1:9090:9090"]
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:9090/-/ready
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  alertmanager:
+    <<: *defaults
+    image: prom/alertmanager:v0.35.1
+    mem_limit: 64m
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      - alertmanager-data:/alertmanager
+    ports: ["127.0.0.1:9093:9093"]
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:9093/-/ready
+      interval: 15s
+      timeout: 3s
+      retries: 5
+
+  grafana:
+    <<: *defaults
+    image: grafana/grafana:13.4.0
+    mem_limit: 512m
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?run make env}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports: ["127.0.0.1:3001:3000"]
+    healthcheck:
+      test: wget -qO- http://127.0.0.1:3000/api/health || curl -fs http://127.0.0.1:3000/api/health
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # The Loki image has no shell, so Prometheus checks it instead (TargetDown alert).
+  loki:
+    <<: *defaults
+    image: grafana/loki:3.7.11
+    mem_limit: 300m
+    command: -config.file=/etc/loki/loki.yaml
+    volumes:
+      - ./loki/loki.yaml:/etc/loki/loki.yaml:ro
+      - ${LOKI_DATA:-loki-data}:/loki
+
+  # Reads container logs through the Docker socket. Even mounted read-only, the
+  # socket gives full control of Docker, so this container publishes no port.
+  alloy:
+    <<: *defaults
+    image: grafana/alloy:v1.23.0
+    mem_limit: 250m
+    environment:
+      COMPOSE_PROJECT: ${COMPOSE_PROJECT_NAME:-surge}
+    command: run --server.http.listen-addr=0.0.0.0:12345 --storage.path=/var/lib/alloy/data --disable-reporting /etc/alloy/config.alloy
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - alloy-data:/var/lib/alloy/data
+    depends_on: [loki]
+
 volumes:
   postgres-data:
   kafka-data:
   rabbitmq-data:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:
+  loki-data:
+  alloy-data:

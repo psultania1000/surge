@@ -1,0 +1,6 @@
+# Alerts are only shown in the UI for now. The incident agent becomes a receiver in phase 5.
+route:
+  receiver: ui-only
+  group_by: [alertname, job]
+receivers:
+  - name: ui-only

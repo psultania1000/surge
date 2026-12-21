@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - name: Compose file is valid
         run: make env && docker compose --env-file .env -f infra/compose.yaml config --quiet
+      - name: Prometheus config and rules are valid
+        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" --entrypoint promtool prom/prometheus:v3.17.0 check config /etc/prometheus/prometheus.yml
 
   secrets:
     runs-on: ubuntu-latest
